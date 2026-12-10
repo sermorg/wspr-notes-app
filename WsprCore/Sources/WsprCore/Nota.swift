@@ -27,6 +27,13 @@ public struct Nota: Codable, Identifiable, Sendable {
     public let criadaEm: Date
     public private(set) var versoes: [Versao]
     private var indiceAtual: Int
+    private var fixada: Bool?
+
+    public var estaFixada: Bool { fixada == true }
+
+    public mutating func fixar(_ fixada: Bool) {
+        self.fixada = fixada ? true : nil
+    }
 
     public var texto: String { versoes[indiceAtual].texto }
     public var original: String { versoes[0].texto }

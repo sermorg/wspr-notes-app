@@ -2,6 +2,7 @@
 import AppKit
 import Carbon
 import SwiftUI
+import WsprCore
 
 @main
 struct WsprNotesMac: App {
@@ -18,6 +19,7 @@ final class CentralMac: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let estado = EstadoPainel()
     private var painel: PainelNotch?
     private var biblioteca: NSWindow?
+    private var adesivos: [UUID: NSPanel] = [:]
     private var itemBarra: NSStatusItem?
     private var atalho: EventHotKeyRef?
     private var handler: EventHandlerRef?
@@ -51,16 +53,72 @@ final class CentralMac: NSObject, NSApplicationDelegate, NSWindowDelegate {
         painel.orderFrontRegardless()
         criarMenu()
         registrarAtalho()
+        app.mostrarAdesivo = { [weak self] id in self?.abrirAdesivo(id) }
         app.ativar()
+        for nota in app.notas where nota.estaFixada { abrirAdesivo(nota.id, restaurando: true) }
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) { posicionar() }
     func applicationDidBecomeActive(_ notification: Notification) { app.ativar() }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls { app.envio.receberRetorno(url) }
+    }
+
     func windowDidResignKey(_ notification: Notification) {
         guard let painel, (notification.object as? NSWindow) === painel,
               !estado.fixado, !painel.frame.contains(NSEvent.mouseLocation) else { return }
         expandir(false)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let id = adesivos.first(where: { $0.value === sender })?.key else { return true }
+        return app.fixar(false, em: id)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let janela = notification.object as? NSPanel,
+              let id = adesivos.first(where: { $0.value === janela })?.key else { return }
+        adesivos[id] = nil
+    }
+
+    private func abrirAdesivo(_ id: UUID, restaurando: Bool = false) {
+        if let janela = adesivos[id] {
+            NSApp.activate()
+            janela.makeKeyAndOrderFront(nil)
+            return
+        }
+        let nomeFrame = "Adesivo-\(id.uuidString)"
+        let chaveTopo = "\(nomeFrame)-NoTopo"
+        let janela = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 290, height: 240),
+            styleMask: [.titled, .closable, .resizable, .utilityWindow],
+            backing: .buffered, defer: false
+        )
+        janela.title = "Nota adesiva"
+        janela.delegate = self
+        janela.isReleasedWhenClosed = false
+        janela.hidesOnDeactivate = false
+        janela.isMovableByWindowBackground = true
+        janela.contentMinSize = NSSize(width: 210, height: 150)
+        janela.center()
+        janela.setFrameUsingName(nomeFrame)
+        janela.setFrameAutosaveName(nomeFrame)
+        let noTopo = UserDefaults.standard.bool(forKey: chaveTopo)
+        janela.level = noTopo ? .floating : .normal
+        let conteudo = NSHostingView(rootView: AdesivoMac(app: app, id: id, noTopo: noTopo) { [weak janela] valor in
+            janela?.level = valor ? .floating : .normal
+            UserDefaults.standard.set(valor, forKey: chaveTopo)
+        })
+        conteudo.sizingOptions = []
+        janela.contentView = conteudo
+        adesivos[id] = janela
+        if restaurando {
+            janela.orderFrontRegardless()
+        } else {
+            NSApp.activate()
+            janela.makeKeyAndOrderFront(nil)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -186,6 +244,31 @@ final class CentralMac: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 }
 
+private struct AdesivoMac: View {
+    let app: AppModel
+    let id: UUID
+    @State var noTopo: Bool
+    let mudarNivel: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("Sempre no topo", isOn: $noTopo)
+                .onChange(of: noTopo) { _, valor in mudarNivel(valor) }
+            ScrollView {
+                Text(app.notas.first(where: { $0.id == id })?.texto ?? "")
+                    .font(.system(.body, design: .serif))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 1, green: 0.96, blue: 0.83))
+        .environment(\.colorScheme, .light)
+        .alertaLocal(app)
+    }
+}
+
 private final class PainelNotch: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -241,13 +324,10 @@ private struct ConteudoNotch: View {
     private var pilula: some View {
         VStack(spacing: 0) {
             HStack {
-                Image("NotchSimbolo")
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
+                Sussurro(gravando: app.inicioGravacao != nil, sobrePapelClaro: true)
                     .frame(width: 40, height: 16)
-                    .accessibilityLabel(Text(Tema.nome))
-                    .foregroundStyle(app.inicioGravacao == nil ? .white : Tema.gravando)
+                    .padding(.horizontal, 7)
+                    .background(Tema.papel(.light), in: Capsule())
                 if estado.expandido {
                     Text(Tema.nome).font(.caption.weight(.medium)).foregroundStyle(.white)
                 }

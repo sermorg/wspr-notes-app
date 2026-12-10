@@ -20,6 +20,13 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array><string>wsprnotes</string></array>
+		</dict>
+	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>O Wspr Notes usa o microfone pra gravar suas notas e instruções.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

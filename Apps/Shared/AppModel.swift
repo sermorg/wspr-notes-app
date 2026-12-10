@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 import WsprCore
+#if os(iOS)
+import WidgetKit
+#endif
 
 #if canImport(AVFoundation) && canImport(Speech)
 @MainActor
@@ -21,6 +24,10 @@ final class AppModel {
     private var pendente: AudioPendente?
     private var arquivo: ArquivoNotas?
     var mensagem: String?
+    let envio = EnvioNotas()
+    #if os(macOS)
+    var mostrarAdesivo: ((UUID) -> Void)?
+    #endif
 
     let whisper = WhisperLocal()
     private let gravador = Gravador()
@@ -47,6 +54,9 @@ final class AppModel {
                 self.arquivo = arquivo
                 self.pasta = pasta
                 armazenamentoPronto = true
+                #if os(iOS)
+                atualizarWidget()
+                #endif
             } catch {
                 mensagem = "Não foi possível abrir as notas locais. \(error.localizedDescription)"
             }
@@ -109,10 +119,20 @@ final class AppModel {
             let texto = try await transcritor.transcrever(pendente.url, idioma: "pt-BR")
             if let id = pendente.notaID {
                 try await aplicar(texto, em: id)
+                limparAudioPendente()
             } else {
-                try salvar([Nota(transcricao: texto, criadaEm: pendente.data)] + notas)
+                let nota = try Nota(transcricao: texto, criadaEm: pendente.data)
+                try salvar([nota] + notas)
+                limparAudioPendente()
+                if envio.ativo {
+                    Task {
+                        await envio.enviar(nota)
+                        if let erro = envio.erros[nota.id.uuidString] {
+                            mensagem = "Falha no envio da nota. \(erro)"
+                        }
+                    }
+                }
             }
-            limparAudioPendente()
         } catch {
             mensagem = error.localizedDescription
         }
@@ -142,9 +162,11 @@ final class AppModel {
             podeIterar = false
             throw ModeloIndisponivel()
         }
-        var atualizadas = notas
         atividade = "Atualizando nota…"
-        atualizadas[indice] = try await notas[indice].aplicando(instrucao, com: modelo)
+        var editada = try await notas[indice].aplicando(instrucao, com: modelo)
+        var atualizadas = notas
+        editada.fixar(atualizadas[indice].estaFixada)
+        atualizadas[indice] = editada
         try salvar(atualizadas)
     }
 
@@ -156,11 +178,55 @@ final class AppModel {
         catch { mensagem = error.localizedDescription }
     }
 
+    @discardableResult
+    func fixar(_ fixada: Bool, em id: UUID) -> Bool {
+        guard let indice = notas.firstIndex(where: { $0.id == id }) else { return false }
+        var atualizadas = notas
+        #if os(iOS)
+        if fixada {
+            for outro in atualizadas.indices where outro != indice {
+                atualizadas[outro].fixar(false)
+            }
+        }
+        #endif
+        atualizadas[indice].fixar(fixada)
+        do {
+            try salvar(atualizadas)
+            return true
+        } catch {
+            mensagem = error.localizedDescription
+            return false
+        }
+    }
+
     private func salvar(_ atualizadas: [Nota]) throws {
         guard let arquivo else { throw CocoaError(.fileWriteUnknown) }
         try arquivo.salvar(atualizadas)
         notas = atualizadas
+        #if os(iOS)
+        atualizarWidget()
+        #endif
     }
+
+    #if os(iOS)
+    private func atualizarWidget() {
+        do {
+            guard let pasta = FileManager.default.containerURL(
+                forSecurityApplicationGroupIdentifier: "group.io.polpa.wsprnotes"
+            ) else { throw CocoaError(.fileWriteNoPermission) }
+            let arquivo = ArquivoNotas(url: pasta.appending(path: "adesivo.json"))
+            if let fixada = notas.first(where: \.estaFixada) {
+                try arquivo.salvar([fixada])
+            } else {
+                guard FileManager.default.fileExists(atPath: arquivo.url.path) else { return }
+                try FileManager.default.removeItem(at: arquivo.url)
+            }
+            WidgetCenter.shared.reloadTimelines(ofKind: "WsprNotesWidget")
+        } catch {
+            mensagem = "Não foi possível atualizar o widget. \(error.localizedDescription)"
+        }
+    }
+    #endif
 
     private struct ModeloIndisponivel: LocalizedError {
         var errorDescription: String? { "Editar a nota precisa de Apple Intelligence." }

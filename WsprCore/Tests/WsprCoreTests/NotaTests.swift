@@ -3,6 +3,40 @@ import XCTest
 @testable import WsprCore
 
 final class NotaTests: XCTestCase {
+    func testFixacaoPersisteEDecodificaNotaAntiga() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString).appendingPathComponent("notas.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let arquivo = ArquivoNotas(url: url)
+        var nota = try Nota(transcricao: "Lembrete")
+
+        // O registro anterior à fixação não tem a chave "fixada".
+        try arquivo.salvar([nota])
+        XCTAssertFalse(try XCTUnwrap(arquivo.carregar().first).estaFixada)
+
+        nota.fixar(true)
+        try arquivo.salvar([nota])
+        nota = try XCTUnwrap(arquivo.carregar().first)
+        XCTAssertTrue(nota.estaFixada)
+
+        nota.fixar(false)
+        try arquivo.salvar([nota])
+        XCTAssertFalse(try XCTUnwrap(arquivo.carregar().first).estaFixada)
+    }
+
+    func testPayloadJSONEMarkdown() throws {
+        let nota = try Nota(transcricao: "Reunião de amanhã\nConfirmar a sala.",
+                            criadaEm: Date(timeIntervalSince1970: 100))
+        let payload = PayloadNota(nota: nota)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: payload.json()) as? [String: String])
+        XCTAssertEqual(json, [
+            "titulo": "Reunião de amanhã",
+            "texto": "Reunião de amanhã\nConfirmar a sala.",
+            "data": "1970-01-01T00:01:40Z"
+        ])
+        XCTAssertEqual(payload.markdown, "# Reunião de amanhã\n\n1970-01-01T00:01:40Z\n\nReunião de amanhã\nConfirmar a sala.\n")
+    }
+
     @MainActor
     func testPromptUsaNotaAtualEInstrucao() async throws {
         let nota = try Nota(transcricao: "  Preparar reunião amanhã.  ")

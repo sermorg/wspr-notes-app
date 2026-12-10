@@ -5,6 +5,7 @@ struct Conteudo: View {
     let app: AppModel
     @Environment(\.colorScheme) private var esquema
     @State private var busca = ""
+    @State private var ajustes = false
 
     var body: some View {
         NavigationStack {
@@ -38,6 +39,10 @@ struct Conteudo: View {
                 .frame(maxWidth: .infinity)
             }
             .searchable(text: $busca, prompt: "Buscar notas")
+            .toolbar {
+                Button("Ajustes", systemImage: "gearshape") { ajustes = true }
+            }
+            .sheet(isPresented: $ajustes) { AjustesEnvio(envio: app.envio) }
             .navigationDestination(for: UUID.self) { id in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -121,6 +126,31 @@ struct DetalheNota: View {
                 }
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
+
+                #if os(macOS)
+                Button("Fixar como nota adesiva", systemImage: "pin") {
+                    if nota.estaFixada || app.fixar(true, em: id) { app.mostrarAdesivo?(id) }
+                }
+                #else
+                Button(nota.estaFixada ? "Desafixar da tela inicial" : "Fixar na tela inicial",
+                       systemImage: nota.estaFixada ? "pin.slash" : "pin") {
+                    app.fixar(!nota.estaFixada, em: id)
+                }
+                if nota.estaFixada {
+                    Text("Adicione o widget Nota adesiva à Tela de Início.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                #endif
+
+                if let erro = app.envio.erros[id.uuidString] {
+                    Text("Falha no envio. \(erro)")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Button("Reenviar", systemImage: "arrow.clockwise") {
+                        Task { await app.envio.enviar(nota) }
+                    }
+                    .disabled(!app.envio.ativo || app.envio.emEnvio.contains(id))
+                }
 
                 if nota.versoes.count > 1 {
                     DisclosureGroup("Versões") {

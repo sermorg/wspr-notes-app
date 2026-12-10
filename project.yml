@@ -23,18 +23,37 @@ targets:
     platform: iOS
     sources:
       - path: Apps/iOS
-        excludes: [Info.plist]
+        excludes: [Info.plist, WsprNotes.entitlements]
       - Apps/Shared
       - Apps/Resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.polpa.wsprnotes
         INFOPLIST_FILE: Apps/iOS/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Apps/iOS/WsprNotes.entitlements
         TARGETED_DEVICE_FAMILY: "1"
     dependencies:
       - package: WsprCore
       - package: WhisperKit
         product: WhisperKit
+      - target: WsprNotesWidget
+        embed: true
+  WsprNotesWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Apps/Widget
+        excludes: [Info.plist, WsprNotesWidget.entitlements]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.polpa.wsprnotes.widget
+        INFOPLIST_FILE: Apps/Widget/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Apps/Widget/WsprNotesWidget.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - package: WsprCore
   WsprNotesMac:
     type: application
     platform: macOS

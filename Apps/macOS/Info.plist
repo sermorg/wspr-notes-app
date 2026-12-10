@@ -24,6 +24,13 @@
 	<true/>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array><string>wsprnotes-mac</string></array>
+		</dict>
+	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>O Wspr Notes usa o microfone pra gravar suas notas e instruções.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
