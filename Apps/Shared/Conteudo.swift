@@ -98,6 +98,7 @@ struct BotaoGravar: View {
 struct DetalheNota: View {
     let app: AppModel
     let id: UUID
+    var tituloInstrucao = "Ex.: resuma, faça uma lista de tarefas…"
     @State private var instrucao = ""
 
     var body: some View {
@@ -147,7 +148,7 @@ struct DetalheNota: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Ex.: resuma, faça uma lista de tarefas…", text: $instrucao, axis: .vertical)
+            TextField(tituloInstrucao, text: $instrucao, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(1...4)
                 .disabled(app.ocupado)

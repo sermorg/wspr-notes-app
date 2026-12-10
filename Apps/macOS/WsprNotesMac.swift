@@ -41,12 +41,13 @@ final class CentralMac: NSObject, NSApplicationDelegate, NSWindowDelegate {
         conteudo.sizingOptions = []
         conteudo.entrou = { [weak self] in self?.expandir(true) }
         conteudo.saiu = { [weak self] in
-            guard let self, !estado.fixado, painelSemFoco else { return }
+            guard let self, !estado.fixado, painelSemFoco,
+                  self.painel?.frame.contains(NSEvent.mouseLocation) == false else { return }
             expandir(false)
         }
         painel.contentView = conteudo
         self.painel = painel
-        posicionar()
+        posicionar(na: telaDoPonteiro)
         painel.orderFrontRegardless()
         criarMenu()
         registrarAtalho()
@@ -69,32 +70,51 @@ final class CentralMac: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private var painelSemFoco: Bool { painel?.isKeyWindow != true }
 
-    private func posicionar() {
-        // NSScreen.main acompanha a janela em foco. A primeira tela contém a barra principal.
-        guard let tela = NSScreen.screens.first, let painel else { return }
+    private var telaDoPonteiro: NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+    }
+
+    private func posicionar(na telaEscolhida: NSScreen? = nil, expandido: Bool? = nil) {
+        guard let painel,
+              let tela = telaEscolhida ?? painel.screen ?? telaDoPonteiro ?? NSScreen.main else { return }
         let frame = tela.frame
-        let temNotch = tela.safeAreaInsets.top > 0
-        let alturaBarra = temNotch ? tela.safeAreaInsets.top + 19 : 28
-        let larguraNotch: CGFloat
-        if let esquerda = tela.auxiliaryTopLeftArea, let direita = tela.auxiliaryTopRightArea {
-            larguraNotch = max(150, direita.minX - esquerda.maxX)
-        } else {
-            larguraNotch = 150
+        var centro = frame.midX
+        var topo = tela.visibleFrame.maxY
+        var larguraPilula: CGFloat = 150
+        let recorte = tela.safeAreaInsets.top
+        if recorte > 0 {
+            topo = frame.maxY - recorte
+            if let esquerda = tela.auxiliaryTopLeftArea, let direita = tela.auxiliaryTopRightArea,
+               direita.minX > esquerda.maxX {
+                centro = (esquerda.maxX + direita.minX) / 2
+                larguraPilula = direita.minX - esquerda.maxX
+            }
         }
-        estado.alturaBarra = alturaBarra
-        estado.recorte = temNotch ? tela.safeAreaInsets.top : 0
-        let largura = estado.expandido ? 400 : larguraNotch
-        let altura = estado.expandido ? alturaBarra + 340 : alturaBarra
-        let topo = temNotch ? frame.maxY : frame.maxY - 3
-        painel.setFrame(NSRect(x: frame.midX - largura / 2, y: topo - altura,
+        estado.larguraPilula = larguraPilula
+        estado.larguraPainel = max(larguraPilula, min(340, frame.width - 32))
+        let aberto = expandido ?? estado.expandido
+        let largura = aberto ? estado.larguraPainel : estado.larguraPilula
+        let altura = aberto ? EstadoPainel.alturaPainel : EstadoPainel.alturaPilula
+        painel.setFrame(NSRect(x: centro - largura / 2, y: topo - altura,
                                width: largura, height: altura), display: true)
     }
 
     private func expandir(_ expandir: Bool) {
         guard estado.expandido != expandir else { return }
-        if expandir { app.ativar() }
-        estado.expandido = expandir
-        posicionar()
+        if expandir {
+            app.ativar()
+            posicionar(expandido: true)
+        }
+        estado.reduzirMovimento = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animacao: Animation = estado.reduzirMovimento
+            ? .easeInOut(duration: 0.18)
+            : .spring(duration: 0.35, bounce: 0)
+        withAnimation(animacao, completionCriteria: .removed) {
+            estado.expandido = expandir
+        } completion: { [weak self] in
+            guard let self, !expandir, !estado.expandido else { return }
+            posicionar()
+        }
         if !expandir, painel?.isKeyWindow == true { painel?.resignKey() }
     }
 
@@ -104,6 +124,7 @@ final class CentralMac: NSObject, NSApplicationDelegate, NSWindowDelegate {
             expandir(false)
         } else {
             estado.fixado = true
+            posicionar(na: telaDoPonteiro)
             expandir(true)
         }
     }
@@ -191,10 +212,13 @@ private final class AreaNotch: NSHostingView<ConteudoNotch> {
 @MainActor
 @Observable
 private final class EstadoPainel {
+    static let alturaPilula: CGFloat = 32
+    static let alturaPainel: CGFloat = alturaPilula + 340
     var expandido = false
     var fixado = false
-    var recorte: CGFloat = 0
-    var alturaBarra: CGFloat = 28
+    var larguraPilula: CGFloat = 150
+    var larguraPainel: CGFloat = 340
+    var reduzirMovimento = false
     var atalhoDisponivel = false
 }
 
@@ -205,17 +229,31 @@ private struct ConteudoNotch: View {
     @Environment(\.colorScheme) private var esquema
 
     var body: some View {
+        ZStack(alignment: .top) {
+            pilula
+                .id(estado.reduzirMovimento && estado.expandido)
+                .transition(.opacity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .tint(Tema.tinta(esquema))
+    }
+
+    private var pilula: some View {
         VStack(spacing: 0) {
             HStack {
-                Image(systemName: Tema.icone)
+                Image("NotchSimbolo")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 40, height: 16)
+                    .accessibilityLabel(Text(Tema.nome))
                     .foregroundStyle(app.inicioGravacao == nil ? .white : Tema.gravando)
-                if estado.recorte == 0 || estado.expandido {
+                if estado.expandido {
                     Text(Tema.nome).font(.caption.weight(.medium)).foregroundStyle(.white)
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, estado.recorte)
-            .frame(height: estado.alturaBarra)
+            .frame(height: EstadoPainel.alturaPilula)
             .background(Tema.notch)
 
             if estado.expandido {
@@ -239,7 +277,8 @@ private struct ConteudoNotch: View {
                     Divider()
                     ScrollView {
                         if let nota = app.notas.first {
-                            DetalheNota(app: app, id: nota.id).id(nota.id)
+                            DetalheNota(app: app, id: nota.id, tituloInstrucao: "Peça algo pra nota")
+                                .id(nota.id)
                         } else {
                             Text("Nenhuma nota por aqui.")
                                 .foregroundStyle(.secondary)
@@ -248,12 +287,15 @@ private struct ConteudoNotch: View {
                     }
                 }
                 .padding(14)
+                .frame(height: EstadoPainel.alturaPainel - EstadoPainel.alturaPilula)
                 .background(Tema.papel(esquema))
+                .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .clipShape(RoundedRectangle(cornerRadius: estado.expandido ? 18 : 12))
-        .tint(Tema.tinta(esquema))
+        .frame(width: estado.expandido ? estado.larguraPainel : estado.larguraPilula,
+               height: estado.expandido ? EstadoPainel.alturaPainel : EstadoPainel.alturaPilula,
+               alignment: .top)
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16))
     }
 }
 #endif
