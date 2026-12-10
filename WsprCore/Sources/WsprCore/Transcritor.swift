@@ -5,8 +5,7 @@ public protocol Transcritor {
     func transcrever(_ arquivo: URL, idioma: String) async throws -> String
 }
 
-// TODO: oferecer WhisperKit como outra implementação de Transcritor.
-#if canImport(Speech) && !os(watchOS)
+#if canImport(Speech)
 @preconcurrency import Speech
 
 public struct TranscritorApple: Transcritor {

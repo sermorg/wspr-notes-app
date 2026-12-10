@@ -11,12 +11,6 @@
       "size": "1024x1024"
     },
     {
-      "filename": "icone-1024.png",
-      "idiom": "universal",
-      "platform": "watchos",
-      "size": "1024x1024"
-    },
-    {
       "filename": "mac-16.png",
       "idiom": "mac",
       "size": "16x16",

@@ -1,8 +1,7 @@
-name: WsprSync
+name: WsprNotes
 options:
   deploymentTarget:
     iOS: "18.0"
-    watchOS: "11.0"
     macOS: "15.0"
   developmentLanguage: pt-BR
 settings:
@@ -15,8 +14,11 @@ settings:
 packages:
   WsprCore:
     path: WsprCore
+  WhisperKit:
+    url: https://github.com/argmaxinc/WhisperKit.git
+    exactVersion: 0.18.0
 targets:
-  WsprSync:
+  WsprNotes:
     type: application
     platform: iOS
     sources:
@@ -26,54 +28,37 @@ targets:
       - Apps/Resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.sermorg.wsprsync
+        PRODUCT_BUNDLE_IDENTIFIER: io.polpa.wsprnotes
         INFOPLIST_FILE: Apps/iOS/Info.plist
         TARGETED_DEVICE_FAMILY: "1"
     dependencies:
       - package: WsprCore
-      - target: WsprSyncWatch
-        embed: true
-        link: false
-  WsprSyncWatch:
-    type: application
-    platform: watchOS
-    sources:
-      - path: Apps/Watch
-        excludes: [Info.plist]
-      - Apps/Resources
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.sermorg.wsprsync.watchkitapp
-        INFOPLIST_FILE: Apps/Watch/Info.plist
-        TARGETED_DEVICE_FAMILY: "4"
-    dependencies:
-      - package: WsprCore
-  WsprSyncMac:
+      - package: WhisperKit
+        product: WhisperKit
+  WsprNotesMac:
     type: application
     platform: macOS
     sources:
       - path: Apps/macOS
-        excludes: [Info.plist, WsprSyncMac.entitlements]
+        excludes: [Info.plist, WsprNotesMac.entitlements]
       - Apps/Shared
       - Apps/Resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.sermorg.wsprsync.mac
+        PRODUCT_BUNDLE_IDENTIFIER: io.polpa.wsprnotes.mac
         INFOPLIST_FILE: Apps/macOS/Info.plist
         ENABLE_HARDENED_RUNTIME: YES
-        CODE_SIGN_ENTITLEMENTS: Apps/macOS/WsprSyncMac.entitlements
+        CODE_SIGN_ENTITLEMENTS: Apps/macOS/WsprNotesMac.entitlements
     dependencies:
       - package: WsprCore
+      - package: WhisperKit
+        product: WhisperKit
 schemes:
-  WsprSync:
+  WsprNotes:
     build:
       targets:
-        WsprSync: all
-  WsprSyncWatch:
+        WsprNotes: all
+  WsprNotesMac:
     build:
       targets:
-        WsprSyncWatch: all
-  WsprSyncMac:
-    build:
-      targets:
-        WsprSyncMac: all
+        WsprNotesMac: all

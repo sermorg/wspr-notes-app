@@ -1,39 +1,33 @@
-# Wspr Sync
+# Wspr Notes
 
-App gratuito e de código aberto para gravar um recado, transcrever no aparelho e mandar o texto para um agente. Usa Swift 6 e SwiftUI no iPhone (iOS 18+), Apple Watch (watchOS 11+) e Mac (macOS 15+). O relógio grava e entrega o áudio ao iPhone emparelhado.
+Notas de voz rápidas para iPhone (iOS 18+) e Mac (macOS 15+). Toque para gravar e toque de novo para parar. A transcrição em português do Brasil vira uma nota local que você pode buscar e compartilhar.
+
+Na nota, escreva ou grave uma instrução como “resuma”, “faça uma lista de tarefas” ou “deixe formal”. A edição usa o modelo local do Apple Intelligence em aparelhos compatíveis com iOS 26 ou macOS 26. A transcrição original e cada edição ficam salvas. **Desfazer** volta à versão anterior.
+
+No Mac, passe o mouse sobre a pílula no topo da tela principal ou pressione **⌥ Espaço** para abrir o painel. **Todas as notas** abre a biblioteca com busca e compartilhamento. No iPhone, a biblioteca aparece ao abrir o app.
+
+## Primeiro uso
+
+O app baixa o modelo multilíngue Whisper Base na primeira abertura e mostra o progresso. Enquanto o modelo é preparado, a transcrição usa o reconhecimento local da Apple, quando oferecido pelo aparelho em português do Brasil. Depois da preparação, o Whisper funciona offline. [Detalhes da transcrição](docs/transcricao.md)
+
+Notas e modelos ficam em Application Support, com a pasta excluída do backup. O app usa a rede para obter os arquivos do modelo. Áudio, instruções e notas são processados no aparelho. Você escolhe o destino ao usar **Compartilhar**.
 
 ## Gerar e testar
 
-No Mac, com Xcode 16 ou posterior e XcodeGen:
+No Mac, use Xcode 26 com XcodeGen para incluir o SDK do Apple Intelligence:
 
 ```sh
 xcodegen generate
-open WsprSync.xcodeproj
+open WsprNotes.xcodeproj
 ```
 
-Escolha um dos esquemas `WsprSync`, `WsprSyncWatch` e `WsprSyncMac`. Para compilar os três apps e rodar os testes sem assinatura, use `./scripts/testar-mac.sh`. Para instalar no iPhone e Watch, selecione uma equipe de assinatura no Xcode e use aparelhos emparelhados. O fluxo de transferência do relógio deve ser testado em aparelhos.
+Os esquemas são `WsprNotes` e `WsprNotesMac`. Rode `./scripts/testar-mac.sh` para compilar os apps sem assinatura e testar o núcleo. Selecione uma equipe de assinatura para instalar no iPhone.
 
-A parte portátil pode ser testada com Swift 6 no Linux:
+No Linux, com Swift 6:
 
 ```sh
 cd WsprCore
 swift test
 ```
-
-## Configurar o envio
-
-Em **Ajustes**, informe a URL HTTPS da rotina do Grok Bot (destino padrão) ou de um webhook. Para Claude ou OpenAI, informe e salve a chave da API e, se quiser, edite o modelo. Esses serviços podem cobrar pelo uso. As chamadas diretas usam Messages e Responses para obter uma resposta textual. Para executar ações em serviços externos, configure uma rotina ou webhook que exponha essas ações.
-
-O Grok Bot e o webhook recebem `id`, `texto`, `instrucao`, `criadoEm` (ISO 8601) e `idioma` em JSON por POST. Podem responder com `{"resultado":"..."}`, texto simples ou um corpo vazio. O destino deve usar `Idempotency-Key` para deduplicar a execução quando a mesma mensagem for reenviada. As chamadas diretas a Claude e OpenAI podem ser repetidas se a conexão cair depois de o provedor receber a chamada.
-
-## Privacidade e fila
-
-O áudio é transcrito localmente, sem servidor próprio nem envio do áudio a um serviço de reconhecimento. O aplicativo manda a transcrição e a instrução diretamente ao destino escolhido. As chaves de API ficam no Keychain. A fila e o histórico ficam no Application Support e, por padrão, a cópia do áudio é apagada assim que a transcrição é salva.
-
-Se a internet cair, o app mantém o recado na fila e volta a tentar quando detecta a conexão enquanto está em execução. Ao reabrir, retoma o trabalho pendente e reaproveita a transcrição já salva. O processamento contínuo com o app suspenso fica para um próximo passo.
-
-## Próximos passos
-
-Dynamic Island, widgets, complicação, atalhos do Siri e Botão de Ação, extensão de compartilhamento, notificações e respostas às perguntas do agente, acompanhamento de resultados assíncronos e avaliação de WhisperKit. Veja também [a decisão sobre transcrição](docs/transcricao.md).
 
 Licença MIT. © 2026 Sergio Morganti.

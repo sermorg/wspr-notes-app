@@ -11,6 +11,7 @@ public enum Keychain {
     private static func consulta(_ conta: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
+            // Identificador histórico para clientes do núcleo que ainda usam destinos.
             kSecAttrService as String: "com.sermorg.wsprsync",
             kSecAttrAccount as String: conta
         ]

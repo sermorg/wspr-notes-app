@@ -1,245 +1,217 @@
 import SwiftUI
-import UniformTypeIdentifiers
 import WsprCore
 
 struct Conteudo: View {
-    @Bindable var app: AppModel
-    @State private var importar = false
-    @Environment(\.colorScheme) private var tema
-
-    private var grafite: Color { Color(white: 18.0 / 255) }
-    private var fundo: Color { tema == .dark ? grafite : .white }
-    private var texto: Color { tema == .dark ? .white : grafite }
-    private var textoSecundario: Color { tema == .dark ? Color(white: 163.0 / 255) : grafite.opacity(0.7) }
+    let app: AppModel
+    @Environment(\.colorScheme) private var esquema
+    @State private var busca = ""
 
     var body: some View {
-        TabView {
-            Tab("Início", systemImage: "waveform") {
-                NavigationStack { inicio }
-            }
-            Tab("Histórico", systemImage: "clock") {
-                NavigationStack {
-                    List(app.recados) { recado in link(recado) }
-                        .overlay {
-                            if app.recados.isEmpty {
-                                ContentUnavailableView("Nenhum recado", systemImage: "waveform")
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(Tema.nome)
+                        .font(.system(.largeTitle, design: .serif))
+                    EstadoLocal(app: app)
+                    let notas = app.notas.filter { $0.corresponde(a: busca) }
+                    if notas.isEmpty {
+                        Text(busca.isEmpty ? "Nenhuma nota por aqui." : "Nenhuma nota encontrada.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(notas) { nota in
+                        Rectangle().fill(Tema.divisoria).frame(height: 1)
+                        NavigationLink(value: nota.id) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(nota.texto).lineLimit(2)
+                                Spacer()
+                                Text(nota.criadaEm, format: .dateTime.day().month().hour().minute())
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
+                            .padding(.vertical, 4)
                         }
-                        .navigationTitle("Histórico")
-                        .navigationDestination(for: UUID.self, destination: detalhe)
+                        .buttonStyle(.plain)
+                    }
                 }
+                .frame(maxWidth: 620, alignment: .leading)
+                .padding(24)
+                .frame(maxWidth: .infinity)
             }
-            Tab("Ajustes", systemImage: "gearshape") {
-                NavigationStack { Ajustes(app: app).navigationTitle("Ajustes") }
+            .searchable(text: $busca, prompt: "Buscar notas")
+            .navigationDestination(for: UUID.self) { id in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        EstadoLocal(app: app)
+                        DetalheNota(app: app, id: id)
+                    }
+                    .frame(maxWidth: 620, alignment: .leading)
+                    .padding(24)
+                    .frame(maxWidth: .infinity)
+                }
+                .background(Tema.papel(esquema))
             }
+            .safeAreaInset(edge: .bottom) {
+                BotaoGravar(app: app)
+                    .padding(14)
+                    .frame(maxWidth: .infinity)
+                    .background(Tema.papel(esquema))
+            }
+            .background(Tema.papel(esquema))
         }
-        .tint(.primary)
-        .disabled(app.inicioGravacao != nil)
-        .accessibilityHidden(app.inicioGravacao != nil)
+        .tint(Tema.tinta(esquema))
+        #if os(iOS)
         .overlay {
             if let inicio = app.inicioGravacao {
-                TelaGravando(inicio: inicio) { await app.parar() }
+                TelaGravando(inicio: inicio, instrucao: app.notaDaInstrucao != nil) {
+                    await app.gravarOuParar(instrucaoPara: app.notaDaInstrucao)
+                }
             }
         }
-        .fileImporter(isPresented: $importar, allowedContentTypes: [.audio]) { resultado in
-            Task {
-                do { try await app.importar(resultado.get()) }
-                catch { app.mensagem = error.localizedDescription }
+        #endif
+        .alertaLocal(app)
+    }
+}
+
+struct BotaoGravar: View {
+    let app: AppModel
+
+    var body: some View {
+        Button {
+            Task { await app.gravarOuParar() }
+        } label: {
+            if let inicio = app.inicioGravacao, app.notaDaInstrucao == nil {
+                HStack {
+                    Image(systemName: "stop.fill").foregroundStyle(Tema.gravando)
+                    Text("Parar")
+                    Text(inicio, style: .timer).monospacedDigit()
+                }
+            } else {
+                Label("Gravar nota", systemImage: Tema.icone)
             }
         }
-        .alert("Wspr Sync", isPresented: Binding(
+        .buttonStyle(BotaoPilula())
+        .disabled(!app.armazenamentoPronto || app.atividade != nil ||
+                  app.temAudioPendente || app.notaDaInstrucao != nil)
+    }
+}
+
+struct DetalheNota: View {
+    let app: AppModel
+    let id: UUID
+    @State private var instrucao = ""
+
+    var body: some View {
+        if let nota = app.notas.first(where: { $0.id == id }) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(nota.criadaEm, format: .dateTime.day().month().year().hour().minute())
+                    .font(.caption).foregroundStyle(.secondary)
+                Text(nota.texto)
+                    .font(.system(.title3, design: .serif))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack {
+                    ShareLink(item: nota.texto) { Label("Compartilhar", systemImage: "square.and.arrow.up") }
+                    if nota.podeDesfazer {
+                        Button("Desfazer", systemImage: "arrow.uturn.backward") { app.desfazer(em: id) }
+                            .disabled(app.ocupado)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+
+                if nota.versoes.count > 1 {
+                    DisclosureGroup("Versões") {
+                        ForEach(Array(nota.versoes.enumerated()), id: \.offset) { item in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.element.instrucao ?? "Transcrição original")
+                                    .font(.caption.weight(.semibold))
+                                Text(item.element.texto).textSelection(.enabled)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 6)
+                        }
+                    }
+                }
+
+                if app.podeIterar || app.notaDaInstrucao == id {
+                    editor
+                } else {
+                    Text("Editar a nota precisa de Apple Intelligence.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var editor: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Ex.: resuma, faça uma lista de tarefas…", text: $instrucao, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(1...4)
+                .disabled(app.ocupado)
+            HStack {
+                Button("Aplicar") {
+                    Task { await app.editar(instrucao, em: id) }
+                }
+                .buttonStyle(BotaoPilula())
+                .disabled(app.ocupado || instrucao.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                let gravando = app.inicioGravacao != nil && app.notaDaInstrucao == id
+                Button(gravando ? "Parar instrução" : "Instrução por voz",
+                       systemImage: gravando ? "stop.fill" : "mic") {
+                    Task { await app.gravarOuParar(instrucaoPara: id) }
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .tint(gravando ? Tema.gravando : .primary)
+                .disabled(!gravando && (app.ocupado || app.temAudioPendente))
+            }
+        }
+    }
+}
+
+struct EstadoLocal: View {
+    let app: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            switch app.whisper.estado {
+            case .inicial, .pronto:
+                EmptyView()
+            case .baixando(let progresso):
+                ProgressView(value: progresso) { Text("Baixando o modelo de transcrição…") }
+            case .preparando:
+                ProgressView("Preparando o modelo de transcrição…")
+            case .falhou:
+                Text("O Whisper está indisponível. A transcrição usa o reconhecimento local da Apple.")
+                Button("Tentar baixar o modelo") { app.tentarBaixarModelo() }
+            }
+            if let atividade = app.atividade {
+                ProgressView(atividade)
+            } else if app.temAudioPendente {
+                Text("A gravação está pronta para uma nova tentativa.")
+                HStack {
+                    Button("Tentar de novo") { Task { await app.transcreverPendente() } }
+                    Button("Descartar áudio") { app.descartarAudioPendente() }
+                }
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+    }
+}
+
+extension View {
+    func alertaLocal(_ app: AppModel) -> some View {
+        alert(Text(Tema.nome), isPresented: Binding(
             get: { app.mensagem != nil },
             set: { if !$0 { app.mensagem = nil } }
         )) {
             Button("OK") { app.mensagem = nil }
         } message: {
             Text(app.mensagem ?? "")
-        }
-    }
-
-    private var inicio: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Vai pro \(app.servico.rawValue)")
-                    .font(.title2.weight(.semibold))
-                ForEach(Array(app.recados.prefix(3))) { recado in
-                    Divider()
-                    link(recado)
-                }
-            }
-            .padding(24)
-            .frame(maxWidth: 560, alignment: .leading)
-        }
-        .navigationTitle("Wspr Sync")
-        .navigationDestination(for: UUID.self, destination: detalhe)
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 12) {
-                Button {
-                    Task { await app.gravar() }
-                } label: {
-                    Label("Tocar pra gravar", systemImage: "mic.fill")
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 22)
-                        .foregroundStyle(fundo)
-                        .background(texto, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(app.iniciandoGravacao)
-                Button("ou subir um áudio") { importar = true }
-                    .buttonStyle(.plain)
-            }
-            .padding(.vertical, 22)
-            .frame(maxWidth: .infinity)
-            .background(fundo)
-        }
-        .background(fundo.ignoresSafeArea())
-    }
-
-    private func link(_ recado: Recado) -> some View {
-        NavigationLink(value: recado.id) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(recado.primeiraFrase)
-                    .font(.headline)
-                    .lineLimit(1)
-                Text(recado.criadoEm, format: .dateTime.day().month().hour().minute())
-                    .font(.caption)
-                    .foregroundStyle(textoSecundario)
-                Label(recado.textoStatus, systemImage: recado.iconeStatus)
-                    .font(.subheadline)
-                if let resultado = recado.resultado, !resultado.isEmpty {
-                    Text(resultado).lineLimit(1).foregroundStyle(textoSecundario)
-                }
-            }
-            .padding(.vertical, 3)
-        }
-    }
-
-    @ViewBuilder
-    private func detalhe(_ id: UUID) -> some View {
-        if let recado = app.recados.first(where: { $0.id == id }) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Label(recado.textoStatus, systemImage: recado.iconeStatus)
-                    Text(recado.criadoEm, format: .dateTime.day().month().hour().minute())
-                        .foregroundStyle(.secondary)
-                    if let transcricao = recado.transcricao {
-                        Text(transcricao).textSelection(.enabled)
-                    }
-                    if let resultado = recado.resultado, !resultado.isEmpty {
-                        Divider()
-                        Text(.init(resultado)).textSelection(.enabled)
-                    }
-                    if let erro = recado.detalheErro { Text(erro).foregroundStyle(.secondary) }
-                    if recado.status == .erro {
-                        Button("Tentar de novo") { Task { await app.tentarDeNovo(recado) } }
-                            .buttonStyle(.bordered)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(24)
-            }
-            .navigationTitle("Recado")
-        }
-    }
-}
-
-private struct Ajustes: View {
-    @Bindable var app: AppModel
-    @State private var chave = ""
-    @State private var chaveSalva = false
-
-    var body: some View {
-        Form {
-            Section("Envio") {
-                Picker("Destino", selection: $app.servico) {
-                    ForEach(AppModel.Servico.allCases) { Text($0.rawValue).tag($0) }
-                }
-                switch app.servico {
-                case .grok:
-                    TextField("URL da rotina", text: $app.urlGrok)
-                        .entradaTecnica()
-                case .webhook:
-                    TextField("URL do webhook", text: $app.urlWebhook)
-                        .entradaTecnica()
-                case .claude, .openAI:
-                    TextField("Modelo", text: app.servico == .claude ? $app.modeloClaude : $app.modeloOpenAI)
-                        .entradaTecnica()
-                    SecureField(chaveSalva ? "Substituir chave da API" : "Chave da API", text: $chave)
-                        .entradaTecnica()
-                    Button("Salvar chave") { salvarChave(chave) }
-                        .disabled(chave.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    if chaveSalva {
-                        Button("Apagar chave", role: .destructive) { salvarChave("") }
-                    }
-                }
-            }
-            Section("Transcrição") {
-                TextField("Idioma (ex. pt-BR)", text: $app.idioma)
-                    .entradaTecnica()
-                Toggle("Apagar áudio depois de transcrito", isOn: $app.apagarAudio)
-            }
-            Section("Instrução fixa") {
-                TextField("Instrução fixa", text: $app.instrucao, axis: .vertical)
-                    .lineLimit(3...6)
-            }
-        }
-        .formStyle(.grouped)
-        .onChange(of: app.servico, initial: true) { _, servico in
-            chave = ""
-            chaveSalva = (servico == .claude || servico == .openAI) &&
-                ((try? Keychain.ler(servico.rawValue)) != nil)
-        }
-    }
-
-    private func salvarChave(_ valor: String) {
-        do {
-            let limpa = valor.trimmingCharacters(in: .whitespacesAndNewlines)
-            try Keychain.salvar(limpa, conta: app.servico.rawValue)
-            chave = ""
-            chaveSalva = !limpa.isEmpty
-        } catch {
-            app.mensagem = error.localizedDescription
-        }
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func entradaTecnica() -> some View {
-        #if os(iOS)
-        textInputAutocapitalization(.never).autocorrectionDisabled()
-        #else
-        autocorrectionDisabled()
-        #endif
-    }
-}
-
-private extension Recado {
-    var primeiraFrase: String {
-        guard let transcricao, !transcricao.isEmpty else { return "Recado de voz" }
-        guard let fim = transcricao.firstIndex(where: { ".!?\n".contains($0) }) else { return transcricao }
-        return String(transcricao[...fim])
-    }
-
-    var textoStatus: String {
-        switch status {
-        case .gravado: "Gravado"
-        case .transcrevendo: "Transcrevendo"
-        case .enviando: "Subindo"
-        case .enviado: resultado?.isEmpty == false ? "Feito" : "Com o agente"
-        case .erro: "Não deu certo"
-        case .semInternet: "Vou mandar quando voltar a internet"
-        }
-    }
-
-    var iconeStatus: String {
-        switch status {
-        case .gravado: "mic"
-        case .transcrevendo: "waveform"
-        case .enviando: "arrow.up.circle"
-        case .enviado: "checkmark.circle"
-        case .erro: "exclamationmark.circle"
-        case .semInternet: "wifi.slash"
         }
     }
 }

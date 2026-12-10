@@ -20,12 +20,6 @@ public final class Gravador {
     public func iniciar(em arquivo: URL) async throws {
         #if os(macOS)
         let permitido = await AVCaptureDevice.requestAccess(for: .audio)
-        #elseif os(watchOS)
-        let permitido = await withCheckedContinuation { continuation in
-            AVAudioSession.sharedInstance().requestRecordPermission { @Sendable permitido in
-                continuation.resume(returning: permitido)
-            }
-        }
         #else
         let permitido = await AVAudioApplication.requestRecordPermission()
         #endif
