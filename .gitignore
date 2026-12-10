@@ -7,3 +7,15 @@ build/
 *.xcworkspace/
 xcuserdata/
 *.xcuserstate
+
+# Segredos e assinatura (nunca versionar)
+.env*
+!.env.example
+*.xcconfig
+!*.example.xcconfig
+*.p8
+*.p12
+*.mobileprovision
+*.cer
+AuthKey_*
+*.pem
