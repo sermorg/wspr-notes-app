@@ -1,11 +1,17 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import WsprCore
+#if os(macOS)
+import AppKit
+#endif
 
 struct AjustesEnvio: View {
     @Bindable var envio: EnvioNotas
     @Binding var modeloGrande: Bool
     @AppStorage("modeloGrandeConsentimento") private var consentiu = false
     @State private var confirmarIA = false
+    @State private var confirmarEnvio = false
+    @State private var selecionarComando = false
     @Environment(\.dismiss) private var fechar
     @State private var selecionarPasta = false
     @State private var chave = ""
@@ -26,18 +32,46 @@ struct AjustesEnvio: View {
                     ))
                 }
 
-                Section("Enviar notas") {
-                    Toggle("Enviar automaticamente", isOn: $envio.ativo)
+                Section {
+                    Toggle("Enviar automaticamente", isOn: Binding(
+                        get: { envio.ativo },
+                        set: { ativo in
+                            if ativo { confirmarEnvio = true }
+                            else { envio.ativo = false }
+                        }
+                    ))
+                    .disabled(!envio.configurado)
+                    Text("Envia uma cópia da nota assim que ela for salva.")
+                        .font(.footnote).foregroundStyle(.secondary)
                     Picker("Destino", selection: $envio.destino) {
                         ForEach(EnvioNotas.Destino.allCases) { destino in
-                            Text(destino.rawValue).tag(destino)
+                            Text(destino.nome).tag(destino)
                         }
                     }
                     switch envio.destino {
                     case .pasta:
-                        Button(envio.nomePasta.isEmpty ? "Escolher pasta…" : "Pasta: \(envio.nomePasta)") {
+                        Button(envio.nomePasta.isEmpty ? "Escolher pasta…" : envio.nomePasta) {
                             selecionarPasta = true
                         }
+                    case .claude, .codex, .grok, .outro:
+                        #if os(macOS)
+                        if envio.destino == .outro {
+                            Toggle("Usar Atalhos", isOn: $envio.usarAtalho)
+                        }
+                        if envio.usaComando {
+                            LabeledContent("Comando local") {
+                                Button(envio.comandos[envio.destino.rawValue].map {
+                                    URL(fileURLWithPath: $0).lastPathComponent
+                                } ?? "Escolher comando…") { selecionarComando = true }
+                            }
+                            Text("O comando recebe o caminho do arquivo Markdown como argumento.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        } else {
+                            campoAtalho
+                        }
+                        #else
+                        campoAtalho
+                        #endif
                     case .atalhos:
                         TextField("Nome do atalho", text: $envio.nomeAtalho)
                         Text("Passe a Entrada do Atalho para a ação Nota pronta para obter o texto.")
@@ -56,6 +90,8 @@ struct AjustesEnvio: View {
                         }
                         .disabled(!chaveAlterada)
                     }
+                } header: {
+                    Text("Envio automático").tituloWspr(.title2)
                 }
 
                 Section {
@@ -71,10 +107,20 @@ struct AjustesEnvio: View {
                             } catch { retorno = error.localizedDescription }
                         }
                     }
-                    .disabled(testando)
+                    .disabled(testando || !envio.configurado)
                     if testando { ProgressView("Testando envio…") }
                     if let retorno { Text(retorno).font(.callout) }
                 }
+            }
+            .confirmationDialog("Autorizar envio automático", isPresented: $confirmarEnvio, titleVisibility: .visible) {
+                Button("Autorizar e ativar") {
+                    do {
+                        if envio.destino == .webhook { try salvarChave() }
+                        envio.ativo = envio.configurado
+                    } catch { retorno = error.localizedDescription }
+                }
+            } message: {
+                Text("As novas notas serão copiadas para \(envio.destino.nome). Confirme que esse destino tem sua autorização.")
             }
             .alert("Modelo grande", isPresented: $confirmarIA) {
                 Button("Continuar") { consentiu = true; modeloGrande = true }
@@ -97,6 +143,14 @@ struct AjustesEnvio: View {
         }
         #if os(macOS)
         .frame(minWidth: 440, minHeight: 370)
+        .onChange(of: selecionarComando) { _, selecionar in
+            guard selecionar else { return }
+            selecionarComando = false
+            let painel = NSOpenPanel()
+            painel.canChooseDirectories = false
+            painel.canChooseFiles = true
+            if painel.runModal() == .OK, let url = painel.url { envio.escolherComando(url) }
+        }
         #endif
         .fileImporter(isPresented: $selecionarPasta, allowedContentTypes: [.folder]) { resultado in
             do {
@@ -110,9 +164,49 @@ struct AjustesEnvio: View {
         }
     }
 
+    private var campoAtalho: some View {
+        TextField("Nome do atalho", text: $envio.atalhoSelecionado)
+    }
+
     private func salvarChave() throws {
         guard chaveAlterada else { return }
         try envio.salvarChave(chave)
         chaveAlterada = false
+    }
+}
+
+struct EstadoEnvioNota: View {
+    let app: AppModel
+    let nota: Nota
+    @State private var ajustes = false
+    @State private var confirmarTentativa = false
+
+    var body: some View {
+        @Bindable var app = app
+        let id = nota.id.uuidString
+        Group {
+            if app.envio.emEnvio.contains(nota.id) {
+                ProgressView("Enviando…").controlSize(.small)
+            } else if app.envio.erros[id] != nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Agente não respondeu, a nota ficou salva aqui")
+                    HStack {
+                        Button("Ajustes") { ajustes = true }
+                        Button("Tentar de novo") { confirmarTentativa = true }
+                            .disabled(!app.envio.configurado)
+                    }
+                }
+            } else if let confirmacao = app.envio.confirmacoes[id] {
+                Label(confirmacao, systemImage: "checkmark")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .confirmationDialog("Enviar para \(app.envio.destino.nome)?", isPresented: $confirmarTentativa) {
+            Button("Enviar") { Task { await app.envio.enviar(nota, manual: true) } }
+        }
+        .sheet(isPresented: $ajustes) {
+            AjustesEnvio(envio: app.envio, modeloGrande: $app.modeloGrande)
+        }
     }
 }

@@ -1,15 +1,18 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import WsprCore
 
 struct Conteudo: View {
     let app: AppModel
     @Environment(\.colorScheme) private var esquema
+    @State private var caminho: [UUID] = []
     @State private var busca = ""
     @State private var ajustes = false
+    @State private var importar = false
 
     var body: some View {
         @Bindable var app = app
-        NavigationStack {
+        NavigationStack(path: $caminho) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(Tema.nome)
@@ -17,7 +20,7 @@ struct Conteudo: View {
                     EstadoLocal(app: app)
                     let notas = app.notas.filter { $0.corresponde(a: busca) }
                     if notas.isEmpty {
-                        Text(busca.isEmpty ? "Nenhuma nota por aqui." : "Nenhuma nota encontrada.")
+                        Text(busca.isEmpty ? "Nenhuma nota ainda" : "Nenhuma nota encontrada.")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(notas) { nota in
@@ -41,6 +44,8 @@ struct Conteudo: View {
             }
             .searchable(text: $busca, prompt: "Buscar notas")
             .toolbar {
+                Button("Subir áudio", systemImage: "arrow.up.document") { importar = true }
+                    .disabled(!app.armazenamentoPronto || app.ocupado || app.temAudioPendente)
                 Button("Ajustes", systemImage: "gearshape") { ajustes = true }
             }
             .sheet(isPresented: $ajustes) { AjustesEnvio(envio: app.envio, modeloGrande: $app.modeloGrande) }
@@ -65,7 +70,29 @@ struct Conteudo: View {
             .background(Tema.papel(esquema))
         }
         .tint(Tema.tinta(esquema))
+        .fileImporter(isPresented: $importar, allowedContentTypes: [.audio]) { resultado in
+            switch resultado {
+            case .success(let url):
+                Task { await app.importarAudio(url) }
+            case .failure(let erro):
+                if (erro as? CocoaError)?.code != .userCancelled {
+                    app.mensagem = erro.localizedDescription
+                }
+            }
+        }
         #if os(iOS)
+        .onChange(of: app.ultimaNotaSalva) { _, id in
+            if let id { caminho = [id] }
+        }
+        .onOpenURL { url in
+            guard url.scheme == "wsprnotes" else { return }
+            if url.host == "inicio" {
+                caminho = []
+            } else if url.host == "nota", let id = UUID(uuidString: url.lastPathComponent) {
+                app.ativar()
+                if app.notas.contains(where: { $0.id == id }) { caminho = [id] }
+            }
+        }
         .overlay {
             if let inicio = app.inicioGravacao {
                 TelaGravando(inicio: inicio, instrucao: app.notaDaInstrucao != nil) {
@@ -110,8 +137,22 @@ struct DetalheNota: View {
     var body: some View {
         if let nota = app.notas.first(where: { $0.id == id }) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(nota.criadaEm, format: .dateTime.day().month().year().hour().minute())
-                    .font(.caption).foregroundStyle(.secondary)
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(PayloadNota(nota: nota).titulo).tituloWspr(.title)
+                        Text(nota.criadaEm, format: .dateTime.day().month().year().hour().minute())
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    #if os(iOS)
+                    Button(nota.estaFixada ? "Desafixar" : "Fixar",
+                           systemImage: nota.estaFixada ? "pin.slash" : "pin") {
+                        app.fixar(!nota.estaFixada, em: id)
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    #endif
+                }
                 Text(nota.texto)
                     .font(.system(.title3, design: .serif))
                     .textSelection(.enabled)
@@ -132,26 +173,9 @@ struct DetalheNota: View {
                 Button("Fixar como nota adesiva", systemImage: "pin") {
                     if nota.estaFixada || app.fixar(true, em: id) { app.mostrarAdesivo?(id) }
                 }
-                #else
-                Button(nota.estaFixada ? "Desafixar da tela inicial" : "Fixar na tela inicial",
-                       systemImage: nota.estaFixada ? "pin.slash" : "pin") {
-                    app.fixar(!nota.estaFixada, em: id)
-                }
-                if nota.estaFixada {
-                    Text("Adicione o widget Nota adesiva à Tela de Início.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
                 #endif
 
-                if let erro = app.envio.erros[id.uuidString] {
-                    Text("Falha no envio. \(erro)")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Button("Reenviar", systemImage: "arrow.clockwise") {
-                        Task { await app.envio.enviar(nota) }
-                    }
-                    .disabled(!app.envio.ativo || app.envio.emEnvio.contains(id))
-                }
+                EstadoEnvioNota(app: app, nota: nota)
 
                 if nota.versoes.count > 1 {
                     DisclosureGroup("Versões") {
@@ -177,7 +201,7 @@ struct DetalheNota: View {
         }
     }
 
-    private var editor: some View {
+    var editor: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button("Resumir") { Task { await app.editar(Nota.pedidoResumo, em: id) } }
                 .disabled(app.ocupado)

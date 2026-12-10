@@ -24,6 +24,7 @@ targets:
     sources:
       - path: Apps/iOS
         excludes: [Info.plist, WsprNotes.entitlements]
+      - Apps/Atividade
       - Apps/Shared
       - Apps/Resources
     settings:
@@ -44,6 +45,8 @@ targets:
     sources:
       - path: Apps/Widget
         excludes: [Info.plist, WsprNotesWidget.entitlements]
+      - Apps/Atividade
+      - Apps/Resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.polpa.wsprnotes.widget

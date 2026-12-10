@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import WsprCore
 #if os(iOS)
+import ActivityKit
 import WidgetKit
 #endif
 
@@ -19,6 +20,8 @@ final class AppModel {
     private(set) var inicioGravacao: Date?
     private(set) var notaDaInstrucao: UUID?
     private(set) var atividade: String?
+    private(set) var transcrevendo = false
+    private(set) var ultimaNotaSalva: UUID?
     private(set) var modeloLocalDisponivel = false
     var modeloGrande = UserDefaults.standard.bool(forKey: ModeloRemoto.preferencia) {
         didSet { UserDefaults.standard.set(modeloGrande, forKey: ModeloRemoto.preferencia) }
@@ -31,6 +34,10 @@ final class AppModel {
     let envio = EnvioNotas()
     #if os(macOS)
     var mostrarAdesivo: ((UUID) -> Void)?
+    #endif
+
+    #if os(iOS)
+    private var atualizarAtividade: Task<Void, Never>?
     #endif
 
     let whisper = WhisperLocal()
@@ -60,6 +67,7 @@ final class AppModel {
                 armazenamentoPronto = true
                 #if os(iOS)
                 atualizarWidget()
+                sincronizarAtividade()
                 #endif
             } catch {
                 mensagem = "Não foi possível abrir as notas locais. \(error.localizedDescription)"
@@ -114,10 +122,35 @@ final class AppModel {
         }
     }
 
+    func importarAudio(_ origem: URL) async {
+        guard armazenamentoPronto, !ocupado, pendente == nil else { return }
+        let acessou = origem.startAccessingSecurityScopedResource()
+        defer { if acessou { origem.stopAccessingSecurityScopedResource() } }
+        let url = FileManager.default.temporaryDirectory
+            .appending(path: UUID().uuidString)
+            .appendingPathExtension(origem.pathExtension)
+        do {
+            try FileManager.default.copyItem(at: origem, to: url)
+            pendente = AudioPendente(url: url, notaID: nil, data: .now)
+            await transcreverPendente()
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            mensagem = "Não foi possível abrir o áudio. \(error.localizedDescription)"
+        }
+    }
+
     func transcreverPendente() async {
         guard !ocupado, let pendente else { return }
-        atividade = "Transcrevendo…"
-        defer { atividade = nil }
+        transcrevendo = true
+        #if os(iOS)
+        atividade = "Transcrevendo no aparelho"
+        #else
+        atividade = "Transcrevendo"
+        #endif
+        defer {
+            atividade = nil
+            transcrevendo = false
+        }
         do {
             let transcritor: any Transcritor = whisper.estado == .pronto ? whisper : apple
             let texto = try await transcritor.transcrever(pendente.url, idioma: "pt-BR")
@@ -127,13 +160,11 @@ final class AppModel {
             } else {
                 let nota = try Nota(transcricao: texto, criadaEm: pendente.data)
                 try salvar([nota] + notas)
+                ultimaNotaSalva = nota.id
                 limparAudioPendente()
                 if envio.ativo {
                     Task {
                         await envio.enviar(nota)
-                        if let erro = envio.erros[nota.id.uuidString] {
-                            mensagem = "Falha no envio da nota. \(erro)"
-                        }
                     }
                 }
             }
@@ -198,6 +229,9 @@ final class AppModel {
         atualizadas[indice].fixar(fixada)
         do {
             try salvar(atualizadas)
+            #if os(iOS)
+            if fixada { sincronizarAtividade(iniciar: true) }
+            #endif
             return true
         } catch {
             mensagem = error.localizedDescription
@@ -211,18 +245,44 @@ final class AppModel {
         notas = atualizadas
         #if os(iOS)
         atualizarWidget()
+        sincronizarAtividade()
         #endif
     }
 
     #if os(iOS)
+    private func sincronizarAtividade(iniciar: Bool = false) {
+        let anterior = atualizarAtividade
+        atualizarAtividade = Task {
+            await anterior?.value
+            let fixada = notas.first(where: \.estaFixada)
+            for atividade in Activity<NotaFixada>.activities where atividade.attributes.id != fixada?.id {
+                await atividade.end(nil, dismissalPolicy: .immediate)
+            }
+            guard let fixada else { return }
+            let titulo = PayloadNota(nota: fixada).titulo
+            let estado = NotaFixada.ContentState(titulo: titulo, trecho: String(fixada.texto.prefix(160)))
+            let conteudo = ActivityContent(state: estado, staleDate: nil)
+            if let atividade = Activity<NotaFixada>.activities.first(where: { $0.attributes.id == fixada.id }) {
+                if atividade.content.state != estado { await atividade.update(conteudo) }
+            } else if iniciar && ActivityAuthorizationInfo().areActivitiesEnabled {
+                _ = try? Activity.request(attributes: NotaFixada(id: fixada.id),
+                                          content: conteudo, pushType: nil)
+            }
+        }
+    }
+
     private func atualizarWidget() {
         do {
             guard let pasta = FileManager.default.containerURL(
                 forSecurityApplicationGroupIdentifier: "group.io.polpa.wsprnotes"
             ) else { throw CocoaError(.fileWriteNoPermission) }
-            let arquivo = ArquivoNotas(url: pasta.appending(path: "adesivo.json"))
-            if let fixada = notas.first(where: \.estaFixada) {
-                try arquivo.salvar([fixada])
+            var url = pasta.appending(path: "adesivo.json")
+            let arquivo = ArquivoNotas(url: url)
+            if let ultima = notas.first {
+                try arquivo.salvar([ultima])
+                var valores = URLResourceValues()
+                valores.isExcludedFromBackup = true
+                try url.setResourceValues(valores)
             } else {
                 guard FileManager.default.fileExists(atPath: arquivo.url.path) else { return }
                 try FileManager.default.removeItem(at: arquivo.url)

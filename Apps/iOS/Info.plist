@@ -31,6 +31,8 @@
 	<string>O Wspr Notes usa o microfone pra gravar suas notas e instruções.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>A transcrição acontece no seu aparelho.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
 </dict>
