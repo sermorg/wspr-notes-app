@@ -19,7 +19,11 @@ final class AppModel {
     private(set) var inicioGravacao: Date?
     private(set) var notaDaInstrucao: UUID?
     private(set) var atividade: String?
-    private(set) var podeIterar = false
+    private(set) var modeloLocalDisponivel = false
+    var modeloGrande = UserDefaults.standard.bool(forKey: ModeloRemoto.preferencia) {
+        didSet { UserDefaults.standard.set(modeloGrande, forKey: ModeloRemoto.preferencia) }
+    }
+    var podeIterar: Bool { modeloGrande || modeloLocalDisponivel }
     private(set) var armazenamentoPronto = false
     private var pendente: AudioPendente?
     private var arquivo: ArquivoNotas?
@@ -38,7 +42,7 @@ final class AppModel {
     var ocupado: Bool { atividade != nil || inicioGravacao != nil }
 
     func ativar() {
-        podeIterar = modeloDisponivel() != nil
+        modeloLocalDisponivel = modeloDisponivel() != nil
         if !armazenamentoPronto {
             do {
                 var pasta = try FileManager.default.url(
@@ -79,7 +83,7 @@ final class AppModel {
             return
         }
         guard armazenamentoPronto, !ocupado, pendente == nil else { return }
-        if id != nil, modeloDisponivel() == nil { podeIterar = false; return }
+        if id != nil, !modeloGrande, modeloDisponivel() == nil { modeloLocalDisponivel = false; return }
 
         atividade = "Abrindo microfone…"
         defer { atividade = nil }
@@ -158,8 +162,9 @@ final class AppModel {
 
     private func aplicar(_ instrucao: String, em id: UUID) async throws {
         guard let indice = notas.firstIndex(where: { $0.id == id }) else { return }
-        guard let modelo = modeloDisponivel() else {
-            podeIterar = false
+        let remoto = modeloGrande ? ModeloRemoto() : nil
+        guard let modelo: any ModeloLocal = (remoto as (any ModeloLocal)?) ?? modeloDisponivel() else {
+            modeloLocalDisponivel = false
             throw ModeloIndisponivel()
         }
         atividade = "Atualizando nota…"
@@ -168,6 +173,7 @@ final class AppModel {
         editada.fixar(atualizadas[indice].estaFixada)
         atualizadas[indice] = editada
         try salvar(atualizadas)
+        if remoto?.usouModeloLocal == true { mensagem = "Modelo grande indisponível. Usei o modelo da Apple." }
     }
 
     func desfazer(em id: UUID) {

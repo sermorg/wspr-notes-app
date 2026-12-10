@@ -8,6 +8,7 @@ struct Conteudo: View {
     @State private var ajustes = false
 
     var body: some View {
+        @Bindable var app = app
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -42,7 +43,7 @@ struct Conteudo: View {
             .toolbar {
                 Button("Ajustes", systemImage: "gearshape") { ajustes = true }
             }
-            .sheet(isPresented: $ajustes) { AjustesEnvio(envio: app.envio) }
+            .sheet(isPresented: $ajustes) { AjustesEnvio(envio: app.envio, modeloGrande: $app.modeloGrande) }
             .navigationDestination(for: UUID.self) { id in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -178,6 +179,8 @@ struct DetalheNota: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 8) {
+            Button("Resumir") { Task { await app.editar(Nota.pedidoResumo, em: id) } }
+                .disabled(app.ocupado)
             TextField(tituloInstrucao, text: $instrucao, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(1...4)

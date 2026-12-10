@@ -3,6 +3,9 @@ import UniformTypeIdentifiers
 
 struct AjustesEnvio: View {
     @Bindable var envio: EnvioNotas
+    @Binding var modeloGrande: Bool
+    @AppStorage("modeloGrandeConsentimento") private var consentiu = false
+    @State private var confirmarIA = false
     @Environment(\.dismiss) private var fechar
     @State private var selecionarPasta = false
     @State private var chave = ""
@@ -13,6 +16,16 @@ struct AjustesEnvio: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("IA") {
+                    Toggle("Modelo grande", isOn: Binding(
+                        get: { modeloGrande },
+                        set: { ativo in
+                            if ativo && !consentiu { confirmarIA = true }
+                            else { modeloGrande = ativo }
+                        }
+                    ))
+                }
+
                 Section("Enviar notas") {
                     Toggle("Enviar automaticamente", isOn: $envio.ativo)
                     Picker("Destino", selection: $envio.destino) {
@@ -62,6 +75,12 @@ struct AjustesEnvio: View {
                     if testando { ProgressView("Testando envio…") }
                     if let retorno { Text(retorno).font(.callout) }
                 }
+            }
+            .alert("Modelo grande", isPresented: $confirmarIA) {
+                Button("Continuar") { consentiu = true; modeloGrande = true }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("O texto da nota vai pro provedor do modelo pra gerar a resposta.")
             }
             .formStyle(.grouped)
             .navigationTitle("Ajustes")
